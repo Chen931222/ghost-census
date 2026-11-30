@@ -3,7 +3,7 @@
 Pick any place on a map. Ghost Census compares two time windows of public biodiversity records (GBIF) around that place and lists the species that were recorded there before and have not been recorded since, ranked by how surprising that silence is.
 
 ## Who it is for
-Citizen scientists (iNaturalist, eBird users), field-course students and nature volunteers who plan where to look next. The list answers "what used to be here that nobody has reported lately, and is worth searching for?"
+People who already record wildlife: iNaturalist and eBird observers, field-course students, and volunteers who go out to fill gaps on the map. The list answers "what used to be here that nobody has reported lately, although people kept recording its relatives?" Last-seen lists already exist (eBird region lists, gbif-extinct); what this product adds is sorting out the false ghosts (one-off visitors, renamed species, places nobody surveyed) and printing the reason on each label.
 
 ## Rules the product never breaks
 - Never say a species is **extinct**, **gone**, **lost** or **disappeared**. Say "no record here since YEAR" or "unrecorded here since YEAR". Absence of records is not absence of the species.

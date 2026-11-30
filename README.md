@@ -8,7 +8,21 @@ Live: https://ghost-census-ashy.vercel.app · Kiroween 2026, Costume Contest
 
 ## Who it is for
 
-Citizen scientists (iNaturalist, eBird), field-course students and nature volunteers deciding where to look next. A ghost is a lead: a species someone found here, that the crowds of recent observers around it have not reported. Go and look.
+People who already record wildlife: iNaturalist and eBird observers, field-course students, and the volunteers who go out to fill gaps on the map. A ghost is a lead: a species someone found here, that the crowds of recent observers around it have not reported. Go and look.
+
+We have no evidence yet that these observers want this list (see Limits).
+
+## What already exists, and what this adds
+
+Lists of "longest since last seen" are not new:
+
+- **eBird** region bird lists can be sorted by last observation. Birds only, and by county or region.
+- **[gbif-extinct](https://github.com/HannesOberreiter/gbif-extinct)** shows the latest GBIF record of each taxon, per country.
+- **[WildGap](https://devpost.com/software/wildgap)** (a 2026 hackathon project) compares the last 12 months of GBIF records with the 36 before, by group of organisms, to plan a field hour.
+- **Taiwan's TBN gap map** shows which grid cells have no records at all, and asks people to go and fill them.
+- Ecologists compare two time periods with Telfer's index or Frescalo (the R package `sparta`).
+
+A plain last-seen list fills up with one-off visitors and renamed species. Ghost Census adds the sorting-out: any group of organisms, a circle of 1 to 25 km anywhere, and three tests that remove false ghosts, with the reason printed on each label. No R, no account; it runs in the browser when you click.
 
 ## What it does
 
@@ -51,7 +65,8 @@ Occurrence data from [GBIF.org](https://www.gbif.org) via the public API (no key
 - GBIF is presence-only and uneven. A ghost is a reason to look, not a finding.
 - Only the 300 species with the most old records among those rarer now are weighed (to keep it quick in a browser).
 - Old specimens can carry coarse coordinates; the radius filter cannot catch all of them.
-- Family effort is a rough proxy: within a family, some species are far easier to notice than others.
+- Family effort is a rough proxy: within a family, some species are far easier to notice than others. This is a browser-sized relative of Telfer's two-period comparison, not an occupancy model.
+- GBIF does not hold everything. In Taiwan the national network (TBN) holds more records than GBIF does, and eBird data reaches GBIF about a year late (none for 2026 on 2026-11-30). A ghost here may have recent records elsewhere: check the local database before you go.
 - Tested by the author only.
 
 ## Run it
