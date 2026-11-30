@@ -10,7 +10,6 @@ import { census, congeners, englishName, fromCache, recordsUrl, yearsSeen, type 
 import { judgeAll, type Verdict } from './ui/dev-engine.ts';
 
 import { OLD, PLACES, RECENT } from './places.ts';
-const NOW = new Date().getFullYear();
 
 const app = document.querySelector<HTMLDivElement>('#app')!;
 app.innerHTML = `
@@ -97,7 +96,7 @@ function labelHtml(raw: RawCensus, v: Verdict): string {
   const ys = raw.years.get(v.speciesKey);
   const last = ys?.length ? ys[ys.length - 1]! : null;
   // ink fades with time since the last record: 1900 faint, recent dark
-  const ink = last === null ? 0.85 : 0.95 - Math.max(0, Math.min(1, (NOW - last) / (NOW - OLD[0]))) * 0.6;
+  const ink = last === null ? 0.85 : Math.max(0.32, Math.min(0.95, 0.95 - ((RECENT[0] - last) / 70) * 0.6));
   const since =
     v.kind === 'unsurveyed'
       ? 'Relatives not recorded here lately either'
