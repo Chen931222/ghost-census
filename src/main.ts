@@ -6,7 +6,7 @@ import '@fontsource/ibm-plex-sans-condensed/400.css';
 import '@fontsource/ibm-plex-sans-condensed/600.css';
 import './style.css';
 import L from 'leaflet';
-import { census, englishName, lastYear, recordsUrl, type Query, type RawCensus } from './gbif/client.ts';
+import { census, congeners, englishName, fromCache, recordsUrl, yearsSeen, type Query, type RawCensus } from './gbif/client.ts';
 import { judgeAll, type Verdict } from './ui/dev-engine.ts';
 
 import { OLD, PLACES, RECENT } from './places.ts';
@@ -68,6 +68,8 @@ function verdicts(raw: RawCensus): Verdict[] {
     familyKey: i.familyKey,
     old: raw.speciesOld.get(i.key) ?? 0,
     recent: raw.speciesRecent.get(i.key) ?? 0,
+    yearsSeen: raw.years.has(i.key) ? raw.years.get(i.key)!.length : null,
+    congeners: i.genusKey === null ? [] : (raw.congeners.get(i.genusKey) ?? null),
   }));
   const families = new Map<number, { old: number; recent: number }>();
   for (const [k, n] of raw.familyOld) families.set(k, { old: n, recent: raw.familyRecent.get(k) ?? 0 });
@@ -78,15 +80,30 @@ function verdicts(raw: RawCensus): Verdict[] {
 function labelHtml(raw: RawCensus, v: Verdict): string {
   const i = raw.info.get(v.speciesKey)!;
   const q = raw.query;
-  const common = `<span class="common" data-common="${v.speciesKey}"></span>`;
+  const en = raw.english.get(v.speciesKey);
+  const common = `<span class="common">${en ? esc(en) : ''}</span>`;
+  const ys = raw.years.get(v.speciesKey);
+  const last = ys?.length ? ys[ys.length - 1]! : null;
+  // ink fades with time since the last record: 1900 faint, recent dark
+  const ink = last === null ? 0.85 : 0.95 - Math.max(0, Math.min(1, (NOW - last) / (NOW - OLD[0]))) * 0.6;
+  const since =
+    v.kind === 'unsurveyed'
+      ? 'Relatives not recorded here lately either'
+      : last !== null
+        ? `No record here since ${last}`
+        : v.needsYears
+          ? 'Reading the old ledgers…'
+          : 'No recent record here';
+  const yearsLine = ys?.length ? `<div><dt>Years with records</dt><dd>${ys.length}</dd></div>` : '';
   const where = [i.family, i.className].filter(Boolean).join(' · ');
   return `
-    <article class="label label-${v.kind}" data-key="${v.speciesKey}" style="--ink:${v.kind === 'ghost' ? 0.92 : 0.8}">
+    <article class="label label-${v.kind}" style="--ink:${ink.toFixed(2)}">
       <h3><i>${esc(i.canonicalName)}</i>${common}</h3>
       <p class="taxon">${esc(where)}</p>
-      <p class="since" data-since="${v.speciesKey}">${v.kind === 'unsurveyed' ? 'Relatives not recorded here lately either' : 'No record here since …'}</p>
+      <p class="since">${since}</p>
       <dl class="figures">
         <div><dt>Records ${q.old[0]}–${q.old[1]}</dt><dd>${v.old}</dd></div>
+        ${yearsLine}
         <div><dt>Expected since ${q.recent[0]}</dt><dd>${fmt(v.expected)}</dd></div>
         <div><dt>Chance of none, if still here</dt><dd>${pct(v.pZero)}</dd></div>
       </dl>
@@ -105,38 +122,40 @@ function render(raw: RawCensus) {
     <b>${ghosts.length}</b> ${ghosts.length === 1 ? 'ghost' : 'ghosts'} within ${raw.query.radiusKm} km of ${place ?? `${raw.query.lat.toFixed(3)}, ${raw.query.lon.toFixed(3)}`}.
     ${raw.oldSpeciesCount.toLocaleString('en-US')} species were recorded here in ${raw.query.old[0]}–${raw.query.old[1]};
     the ${raw.lookedUp} with fewer records now than then were weighed against their families.
-    ${uncertain.length} more are uncertain, ${unsurveyed.length} unsurveyed.`;
+    ${uncertain.length} more are uncertain, ${unsurveyed.length} unsurveyed.
+    ${raw.cachedOn ? `<span class="cached">Saved drawer, counted on ${raw.cachedOn}.</span>` : ''}`;
   labelsEl.innerHTML = `
     ${ghosts.length ? `<h2 class="tray">Ghosts</h2><div class="tray-grid">${ghosts.map((v) => labelHtml(raw, v)).join('')}</div>` : '<p class="empty">No ghosts: everything recorded here before has been recorded again, or nobody has been looking.</p>'}
     ${uncertain.length ? `<h2 class="tray">Uncertain</h2><div class="tray-grid">${uncertain.slice(0, 24).map((v) => labelHtml(raw, v)).join('')}</div>` : ''}
     ${unsurveyed.length ? `<details class="blank"><summary>${unsurveyed.length} blank labels: nobody recorded their relatives here lately</summary><div class="tray-grid">${unsurveyed.slice(0, 48).map((v) => labelHtml(raw, v)).join('')}</div></details>` : ''}`;
-  void fillYears(raw, ghosts.slice(0, 30).concat(uncertain.slice(0, 12)));
+  return vs;
 }
 
-async function fillYears(raw: RawCensus, vs: Verdict[]) {
+/** Live censuses: fetch years and English names for the species that could be ghosts, then judge again. */
+async function enrich(raw: RawCensus, vs: Verdict[]) {
+  const want = vs
+    .filter((v) => v.recent === 0 && v.expected >= 1 && !raw.years.has(v.speciesKey))
+    .sort((a, b) => b.expected - a.expected)
+    .slice(0, 60);
+  if (!want.length) return;
   const signal = controller?.signal;
   let i = 0;
   await Promise.all(
     Array.from({ length: 6 }, async () => {
-      while (i < vs.length) {
-        const v = vs[i++]!;
-        const [y, en] = await Promise.all([lastYear(raw.query, v.speciesKey, signal).catch(() => null), englishName(v.speciesKey, signal).catch(() => null)]);
-        const commonEl = labelsEl.querySelector<HTMLElement>(`[data-common="${v.speciesKey}"]`);
-        if (commonEl && en) commonEl.textContent = en;
-        const el = labelsEl.querySelector<HTMLElement>(`[data-since="${v.speciesKey}"]`);
-        const card = labelsEl.querySelector<HTMLElement>(`[data-key="${v.speciesKey}"]`);
-        if (!el || !card) continue;
-        if (y === null) {
-          el.textContent = 'Last record year not given';
-          continue;
+      while (i < want.length) {
+        const v = want[i++]!;
+        const [ys, en] = await Promise.all([yearsSeen(raw.query, v.speciesKey, signal).catch(() => null), englishName(v.speciesKey, signal).catch(() => null)]);
+        if (ys) raw.years.set(v.speciesKey, ys);
+        if (en) raw.english.set(v.speciesKey, en);
+        const g = raw.info.get(v.speciesKey)?.genusKey;
+        if (typeof g === 'number' && !raw.congeners.has(g)) {
+          const n = await congeners(raw.query, g, raw.speciesOld, signal).catch(() => null);
+          if (n) raw.congeners.set(g, n);
         }
-        el.textContent = `No record here since ${y}`;
-        // ink fades with time since the last record: 1900 faint, last year dark
-        const age = Math.max(0, Math.min(1, (NOW - y) / (NOW - OLD[0])));
-        card.style.setProperty('--ink', String(0.95 - age * 0.6));
       }
     }),
   );
+  if (!signal?.aborted) render(raw);
 }
 
 async function run(lat: number, lon: number) {
@@ -151,7 +170,8 @@ async function run(lat: number, lon: number) {
   labelsEl.innerHTML = '';
   try {
     const raw = await census(q, { signal: controller.signal, onProgress: (m) => (statusEl.textContent = m) });
-    render(raw);
+    const vs = render(raw);
+    await enrich(raw, vs);
   } catch (e) {
     if ((e as Error).name === 'AbortError') return;
     statusEl.textContent = `GBIF did not answer (${(e as Error).message}). Try again in a moment, or open one of the example drawers.`;
@@ -166,6 +186,23 @@ document.querySelectorAll<HTMLButtonElement>('.place').forEach((b) =>
   b.addEventListener('click', () => {
     const p = PLACES.find((x) => x.id === b.dataset.id)!;
     map.setView([p.lat, p.lon], 11);
-    void run(p.lat, p.lon);
+    if (radiusEl.value !== '5') return void run(p.lat, p.lon);
+    void openCached(p.id, p.lat, p.lon);
   }),
 );
+
+/** The example places open from the saved drawers (counted ahead of time), so the demo never waits on GBIF. */
+async function openCached(id: string, lat: number, lon: number) {
+  controller?.abort();
+  controller = new AbortController();
+  current = { lat, lon };
+  circle?.remove();
+  circle = L.circle([lat, lon], { radius: 5000, color: '#c9a86a', weight: 1.5, fillOpacity: 0.06 }).addTo(map);
+  try {
+    const res = await fetch(`/demo/${id}.json`);
+    if (!res.ok) throw new Error(String(res.status));
+    render(fromCache((await res.json()) as Record<string, unknown>));
+  } catch {
+    void run(lat, lon);
+  }
+}

@@ -294,3 +294,9 @@ a {
     animation: none;
   }
 }
+
+.cached {
+  display: block;
+  margin-top: 4px;
+  font-size: 13px;
+}

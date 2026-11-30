@@ -16,6 +16,7 @@ export type SpeciesInfo = {
   vernacularName: string | null;
   familyKey: number | null;
   family: string | null;
+  genusKey: number | null;
   className: string | null;
   kingdom: string | null;
 };
@@ -36,7 +37,37 @@ export type RawCensus = {
   oldSpeciesCount: number;
   lookedUp: number;
   fetchedAt: string;
+  /** Filled in later: years with a record in the old window, and English common names. */
+  years: Map<number, number[]>;
+  english: Map<number, string>;
+  /** genusKey -> species of that genus recorded in the recent window, with old and recent counts. */
+  congeners: Map<number, Congener[]>;
+  /** Set when the census came from the pre-computed demo cache. */
+  cachedOn?: string;
 };
+
+/** Rebuilds a census saved by tools/build-demo.ts. */
+export function fromCache(j: Record<string, unknown>): RawCensus {
+  const m = (v: unknown) => new Map((v as [number, number][]) ?? []);
+  const info = new Map((j.info as SpeciesInfo[]).map((i) => [i.key, i] as const));
+  return {
+    query: j.query as Query,
+    speciesOld: m(j.speciesOld),
+    speciesRecent: m(j.speciesRecent),
+    familyOld: m(j.familyOld),
+    familyRecent: m(j.familyRecent),
+    totalOld: j.totalOld as number,
+    totalRecent: j.totalRecent as number,
+    info,
+    oldSpeciesCount: j.oldSpeciesCount as number,
+    lookedUp: j.lookedUp as number,
+    fetchedAt: j.fetchedAt as string,
+    years: new Map(Object.entries((j.years as Record<string, number[]>) ?? {}).map(([k, v]) => [Number(k), v])),
+    english: new Map(Object.entries((j.english as Record<string, string>) ?? {}).map(([k, v]) => [Number(k), v])),
+    congeners: new Map(Object.entries((j.congeners as Record<string, Congener[]>) ?? {}).map(([k, v]) => [Number(k), v])),
+    cachedOn: (j.fetchedAt as string).slice(0, 10),
+  };
+}
 
 const baseParams = (q: Circle, years: Window): Record<string, string> => ({
   geo_distance: `${q.lat.toFixed(4)},${q.lon.toFixed(4)},${q.radiusKm}km`,
@@ -75,6 +106,7 @@ type SpeciesResponse = {
   vernacularName?: string;
   familyKey?: number;
   family?: string;
+  genusKey?: number;
   class?: string;
   kingdom?: string;
 };
@@ -90,6 +122,7 @@ export async function speciesInfo(key: number, signal?: AbortSignal): Promise<Sp
     vernacularName: s.vernacularName ?? null,
     familyKey: s.familyKey ?? null,
     family: s.family ?? null,
+    genusKey: s.genusKey ?? null,
     className: s.class ?? null,
     kingdom: s.kingdom ?? null,
   };
@@ -147,6 +180,9 @@ export async function census(q: Query, opts: { lookupLimit?: number; signal?: Ab
     oldSpeciesCount: so.counts.size,
     lookedUp: info.size,
     fetchedAt: new Date().toISOString(),
+    years: new Map(),
+    english: new Map(),
+    congeners: new Map(),
   };
 }
 
@@ -156,6 +192,26 @@ export async function yearsSeen(q: Query, speciesKey: number, signal?: AbortSign
   for (const [k, v] of Object.entries({ ...baseParams(q, q.old), speciesKey: String(speciesKey), facet: 'YEAR', facetLimit: '300', limit: '0' })) u.searchParams.set(k, v);
   const j = await getJson<FacetResponse>(u, signal);
   return (j.facets?.[0]?.counts ?? []).map((b) => Number(b.name)).filter(Number.isFinite).sort((a, b) => a - b);
+}
+
+export type Congener = { key: number; old: number; recent: number };
+
+/**
+ * The species of a genus recorded in the recent window, with their old counts. The engine uses them to spot
+ * renames and splits: a ghost whose records reappear under a sibling name.
+ */
+export async function congeners(q: Query, genusKey: number, speciesOld: Map<number, number>, signal?: AbortSignal): Promise<Congener[]> {
+  const u = new URL(`${API}/occurrence/search`);
+  for (const [k, v] of Object.entries({ ...baseParams(q, q.recent), genusKey: String(genusKey), facet: 'SPECIES_KEY', facetLimit: '200', limit: '0' })) u.searchParams.set(k, v);
+  const j = await getJson<FacetResponse>(u, signal);
+  return (j.facets?.[0]?.counts ?? []).map((b) => ({ key: Number(b.name), old: speciesOld.get(Number(b.name)) ?? 0, recent: b.count }));
+}
+
+/** Family growth factor (recent / old records), falling back to the whole circle. */
+export function growthOf(raw: Pick<RawCensus, 'familyOld' | 'familyRecent' | 'totalOld' | 'totalRecent'>, familyKey: number | null): number {
+  const fo = familyKey === null ? 0 : (raw.familyOld.get(familyKey) ?? 0);
+  const fr = familyKey === null ? 0 : (raw.familyRecent.get(familyKey) ?? 0);
+  return fo > 0 ? fr / fo : raw.totalRecent / Math.max(1, raw.totalOld);
 }
 
 /** Last year a species was recorded in the circle within the old window (null if none). */
