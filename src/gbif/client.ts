@@ -150,13 +150,18 @@ export async function census(q: Query, opts: { lookupLimit?: number; signal?: Ab
   };
 }
 
-/** Last year a species was recorded in the circle within the old window (null if none). */
-export async function lastYear(q: Query, speciesKey: number, signal?: AbortSignal): Promise<number | null> {
+/** Years a species was recorded in the circle within the old window (ascending); `lastYear` gives the latest. */
+export async function yearsSeen(q: Query, speciesKey: number, signal?: AbortSignal): Promise<number[]> {
   const u = new URL(`${API}/occurrence/search`);
   for (const [k, v] of Object.entries({ ...baseParams(q, q.old), speciesKey: String(speciesKey), facet: 'YEAR', facetLimit: '300', limit: '0' })) u.searchParams.set(k, v);
   const j = await getJson<FacetResponse>(u, signal);
-  const years = (j.facets?.[0]?.counts ?? []).map((b) => Number(b.name)).filter(Number.isFinite);
-  return years.length ? Math.max(...years) : null;
+  return (j.facets?.[0]?.counts ?? []).map((b) => Number(b.name)).filter(Number.isFinite).sort((a, b) => a - b);
+}
+
+/** Last year a species was recorded in the circle within the old window (null if none). */
+export async function lastYear(q: Query, speciesKey: number, signal?: AbortSignal): Promise<number | null> {
+  const ys = await yearsSeen(q, speciesKey, signal);
+  return ys.length ? ys[ys.length - 1]! : null;
 }
 
 /** An English common name, if GBIF has one (the species record's own vernacularName can be in any language). */
