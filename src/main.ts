@@ -16,7 +16,7 @@ const app = document.querySelector<HTMLDivElement>('#app')!;
 app.innerHTML = `
   <header class="mast">
     <h1>Ghost Census</h1>
-    <p class="lede">Pick a place. These species were recorded there before ${OLD[1] + 1} and not once since ${RECENT[0]}, though people kept recording their relatives.</p>
+    <p class="lede">Click anywhere on the map. The drawer fills with species recorded there before ${OLD[1] + 1} and not once since ${RECENT[0]}, though people kept recording their relatives all around them.</p>
   </header>
   <main class="desk">
     <section class="atlas" aria-label="Choose a place">
@@ -36,7 +36,12 @@ app.innerHTML = `
       </p>
     </section>
     <section class="drawer" aria-live="polite" aria-busy="false">
-      <p class="status" id="status">Click anywhere on the map, or open one of the drawers below it.</p>
+      <p class="status" id="status">Opening a drawer…</p>
+      <ul class="key" aria-label="How to read a label">
+        <li><span class="key-card"></span>Ink fades with the years since the last record</li>
+        <li><span class="key-card key-faint"></span>Faint: silent for decades</li>
+        <li><span class="key-card key-blank"></span>Blank: nobody recorded its relatives lately either</li>
+      </ul>
       <div id="labels"></div>
     </section>
   </main>
@@ -58,6 +63,13 @@ const radiusEl = document.getElementById('radius') as HTMLSelectElement;
 let controller: AbortController | null = null;
 let current: { lat: number; lon: number } | null = null;
 
+const REASON: Record<string, string> = {
+  'single-record': 'Only one old record: could have been a visitor or a misidentification.',
+  'few-years': 'Old records come from only one or two years: probably a single visit.',
+  'years-unknown': 'Still reading which years it was recorded.',
+  'congeners-unknown': 'Still checking its relatives under other names.',
+  'possible-rename': 'A sister species took over its records here: likely renamed or split, not missing.',
+};
 const fmt = (n: number) => (n >= 10 ? Math.round(n).toLocaleString('en-US') : n.toFixed(1));
 const pct = (p: number) => (p < 0.001 ? '<0.1%' : p < 0.01 ? `${(p * 100).toFixed(1)}%` : `${Math.round(p * 100)}%`);
 const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
@@ -98,9 +110,11 @@ function labelHtml(raw: RawCensus, v: Verdict): string {
   const where = [i.family, i.className].filter(Boolean).join(' · ');
   return `
     <article class="label label-${v.kind}" style="--ink:${ink.toFixed(2)}">
+      <p class="catalogue">GBIF ${v.speciesKey}</p>
       <h3><i>${esc(i.canonicalName)}</i>${common}</h3>
       <p class="taxon">${esc(where)}</p>
       <p class="since">${since}</p>
+      ${v.kind === 'uncertain' && v.reason ? `<p class="why">${REASON[v.reason] ?? ''}</p>` : ''}
       <dl class="figures">
         <div><dt>Records ${q.old[0]}–${q.old[1]}</dt><dd>${v.old}</dd></div>
         ${yearsLine}
@@ -141,7 +155,7 @@ async function enrich(raw: RawCensus, vs: Verdict[]) {
   const signal = controller?.signal;
   let i = 0;
   await Promise.all(
-    Array.from({ length: 6 }, async () => {
+    Array.from({ length: 4 }, async () => {
       while (i < want.length) {
         const v = want[i++]!;
         const [ys, en] = await Promise.all([yearsSeen(raw.query, v.speciesKey, signal).catch(() => null), englishName(v.speciesKey, signal).catch(() => null)]);
@@ -180,11 +194,26 @@ async function run(lat: number, lon: number) {
   }
 }
 
-map.on('click', (e: L.LeafletMouseEvent) => void run(e.latlng.lat, e.latlng.lng));
+map.on('click', (e: L.LeafletMouseEvent) => {
+  markPlace(null);
+  remember({ lat: e.latlng.lat.toFixed(4), lon: e.latlng.lng.toFixed(4), r: radiusEl.value });
+  void run(e.latlng.lat, e.latlng.lng);
+});
 radiusEl.addEventListener('change', () => current && void run(current.lat, current.lon));
-document.querySelectorAll<HTMLButtonElement>('.place').forEach((b) =>
+const placeButtons = document.querySelectorAll<HTMLButtonElement>('.place');
+function markPlace(id: string | null) {
+  placeButtons.forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.id === id)));
+}
+function remember(params: Record<string, string>) {
+  const u = new URL(location.href);
+  u.search = new URLSearchParams(params).toString();
+  history.replaceState(null, '', u);
+}
+placeButtons.forEach((b) =>
   b.addEventListener('click', () => {
     const p = PLACES.find((x) => x.id === b.dataset.id)!;
+    markPlace(p.id);
+    remember({ place: p.id });
     map.setView([p.lat, p.lon], 11);
     if (radiusEl.value !== '5') return void run(p.lat, p.lon);
     void openCached(p.id, p.lat, p.lon);
@@ -204,5 +233,23 @@ async function openCached(id: string, lat: number, lon: number) {
     render(fromCache((await res.json()) as Record<string, unknown>));
   } catch {
     void run(lat, lon);
+  }
+}
+
+// open the drawer named in the URL (?place=kew, or ?lat=..&lon=..&r=..), else Kew, so the first view is never empty
+{
+  const params = new URLSearchParams(location.search);
+  const lat = Number(params.get('lat'));
+  const lon = Number(params.get('lon'));
+  const r = params.get('r');
+  if (r && ['1', '5', '25'].includes(r)) radiusEl.value = r;
+  if (params.has('lat') && Number.isFinite(lat) && Number.isFinite(lon) && Math.abs(lat) <= 90 && Math.abs(lon) <= 180) {
+    map.setView([lat, lon], 11);
+    void run(lat, lon);
+  } else {
+    const p = PLACES.find((x) => x.id === params.get('place')) ?? PLACES.find((x) => x.id === 'kew')!;
+    markPlace(p.id);
+    map.setView([p.lat, p.lon], 11);
+    void openCached(p.id, p.lat, p.lon);
   }
 }

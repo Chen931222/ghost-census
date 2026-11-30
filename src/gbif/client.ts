@@ -81,8 +81,10 @@ async function getJson<T>(url: URL | string, signal?: AbortSignal): Promise<T> {
   for (let attempt = 0; ; attempt++) {
     const res = await fetch(url, signal ? { signal } : {});
     if (res.ok) return (await res.json()) as T;
-    if (attempt >= 2 || (res.status !== 429 && res.status < 500)) throw new Error(`GBIF answered ${res.status}`);
-    await new Promise((r) => setTimeout(r, 800 * (attempt + 1)));
+    if (attempt >= 4 || (res.status !== 429 && res.status < 500)) throw new Error(`GBIF answered ${res.status}`);
+    // back off: 0.6 s, 1.2 s, 2.4 s, 4.8 s, with jitter so parallel requests do not retry in step
+    const wait = Number(res.headers.get('retry-after')) * 1000 || 600 * 2 ** attempt * (0.75 + Math.random() / 2);
+    await new Promise((r) => setTimeout(r, wait));
   }
 }
 
@@ -165,7 +167,7 @@ export async function census(q: Query, opts: { lookupLimit?: number; signal?: Ab
     .slice(0, lookupLimit)
     .map(([k]) => k);
   onProgress?.(`Reading ${candidates.length} specimen labels…`);
-  const infos = await pool(candidates, 16, (k) => speciesInfo(k, signal).catch(() => null));
+  const infos = await pool(candidates, 6, (k) => speciesInfo(k, signal).catch(() => null));
   const info = new Map<number, SpeciesInfo>();
   for (const x of infos) if (x) info.set(x.key, x);
   return {

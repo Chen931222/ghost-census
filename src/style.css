@@ -300,3 +300,68 @@ a {
   margin-top: 4px;
   font-size: 13px;
 }
+
+.catalogue {
+  position: absolute;
+  top: 10px;
+  right: 12px;
+  margin: 0;
+  font-size: 11px;
+  letter-spacing: 0.04em;
+  font-variant-numeric: tabular-nums;
+  opacity: 0.7;
+}
+.label h3 {
+  padding-right: 84px;
+}
+.why {
+  margin: -2px 0 8px;
+  font-size: 13px;
+  line-height: 1.35;
+  font-style: italic;
+}
+.place[aria-pressed='true'] {
+  border-color: var(--brass);
+  color: var(--brass);
+}
+.key {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 18px;
+  margin: 10px 0 0;
+  padding: 0;
+  list-style: none;
+  font-size: 13px;
+  color: var(--bone-2);
+}
+.key li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.key-card {
+  display: inline-block;
+  width: 22px;
+  height: 14px;
+  background: var(--card);
+  border: 1px solid var(--card-edge);
+  position: relative;
+}
+.key-card::after {
+  content: '';
+  position: absolute;
+  left: 4px;
+  right: 4px;
+  top: 6px;
+  border-top: 2px solid rgb(27 24 19 / 0.9);
+}
+.key-faint::after {
+  border-top-color: rgb(27 24 19 / 0.35);
+}
+.key-blank {
+  background: transparent;
+  border: 1px dashed var(--rail);
+}
+.key-blank::after {
+  display: none;
+}
