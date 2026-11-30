@@ -3,7 +3,7 @@
 Create a spec named `ghost-verdict-engine` for `src/engine/verdict.ts`, a pure TypeScript module (no DOM, no network) used by Ghost Census. Follow the steering files, especially data-honesty.md.
 
 Inputs, for one map circle and two year windows (old, recent):
-- per species: `speciesKey`, `familyKey` (may be null), `old` = record count in the old window, `recent` = record count in the recent window;
+- per species: `speciesKey`, `familyKey` (may be null), `old` = record count in the old window, `recent` = record count in the recent window, `yearsSeen` = number of different years with a record in the old window (null when not fetched yet);
 - per family: `old` and `recent` record counts in the same circle and windows.
 
 For each species with `old > 0`, return a verdict:
@@ -12,7 +12,8 @@ For each species with `old > 0`, return a verdict:
 - kind:
   - `present` if recent > 0 and the Poisson probability of seeing `recent` or fewer given `expected` is >= 0.05;
   - `fading` if recent > 0 and that probability is < 0.05;
-  - `ghost` if recent = 0 and expected >= 3;
+  - `ghost` if recent = 0, expected >= 3, old >= 2 and yearsSeen >= 3. One record is never enough (vagrant or misidentification), and records from only one or two years are usually a single visit (e.g. a vagrant Boreal Owl watched by many birders in Central Park in 2004–2005 left 126 records). If yearsSeen is null the species can be at most `uncertain` and is marked `needsYears: true` so the UI can fetch its years and ask again;
+  - a species with recent = 0 and expected >= 1 that fails the old/yearsSeen tests is `uncertain`, with a `reason` saying which test it failed ('single-record', 'few-years', 'years-unknown');
   - `uncertain` if recent = 0 and 1 <= expected < 3;
   - `unsurveyed` if recent = 0 and expected < 1.
 - Ranking: ghosts first by expected (descending), then uncertain, fading, unsurveyed, present.
@@ -23,7 +24,8 @@ Requirements must include property-based tests with fast-check (vitest), at leas
 3. Scaling all family recent counts up by k >= 1 never turns a ghost into a non-ghost when recent stays 0 (more effort, same silence = stronger evidence).
 4. If family recent = 0 (nobody recorded relatives), a species with recent = 0 is `unsurveyed` (unless the circle fallback applies, which must be marked).
 5. Output is deterministic and independent of input order.
-6. The engine never produces the words "extinct", "gone", "lost" or "disappeared" in any label text it returns.
+6. A ghost always has old >= 2 and yearsSeen >= 3.
+7. The engine never produces the words "extinct", "gone", "lost" or "disappeared" in any label text it returns.
 Also a Poisson CDF helper with tests against known values (e.g. P(X<=0; 3) = e^-3).
 
 Tasks: keep them small; write tests first. Do not create UI.
